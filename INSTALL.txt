@@ -24,6 +24,11 @@ dsh-cachehit 安装（3 步，不需要 npm install）
 验证：在会话里问一句「我的缓存命中率为什么低」，模型会调用 cache_audit；
 或直接让它读 README 里的用法。
 
+自动调优（v0.2.0 起默认开）：重启后插件会读最近 3 个会话的命中率，自己把宿主的
+会话压缩阈值抬到窗口内（balanced），折叠是主因时直接关掉自动折叠（strict）。
+看它决定了什么：让模型调 cache_tune action=status；想退回宿主默认：cache_tune action=off。
+状态文件在 ~/.dsh/cachehit/tune.json，删掉即回到自动决策。
+
 常见问题
 --------
 - 工具没出现：确认 profile 的 package.json 里 dsh.profile.bundles 含 "dsh-cachehit"，

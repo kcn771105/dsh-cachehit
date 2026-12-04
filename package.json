@@ -1,7 +1,7 @@
 {
   "name": "dsh-cachehit",
-  "version": "0.1.1",
-  "description": "DeepSeek Harness prompt cache 命中率插件：会话日志逐帧解码，miss 归因（死路由/超缓存窗口/换模型/改历史/闲置过期/折叠重付）、按路由命中率、下一步预测、折叠盈亏线。纯 node 内建，无依赖、无构建、只读。",
+  "version": "0.2.0",
+  "description": "DeepSeek Harness prompt cache 命中率插件：诊断 + 自动调优。逐帧解码会话日志，miss 归因（死路由/超缓存窗口/换模型/改历史/闲置过期/折叠重付），并按最近实测命中率自动把宿主 compaction 触发阈值抬到窗口内（或直接关掉自动折叠），把命中率推向 99%。纯 node 内建，无依赖、无构建。",
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.js",
@@ -9,7 +9,8 @@
     ".": "./lib/index.js",
     "./engine": "./lib/engine.js",
     "./sessionlog": "./lib/sessionlog.mjs",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./autotune": "./lib/autotune.mjs"
   },
   "files": [
     "lib",
@@ -35,6 +36,8 @@
     "deepseek-harness",
     "prompt-cache",
     "cache-hit-rate",
+    "compaction",
+    "auto-tune",
     "token-cost",
     "observability"
   ],

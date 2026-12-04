@@ -40,7 +40,7 @@ const ctx = {
 apply(ctx, {});
 
 const names = [...tools.keys()].sort();
-assert.deepEqual(names, ["cache_audit", "cache_fold", "cache_plan", "cache_routes", "cache_rules", "cache_sweep", "cache_target"]);
+assert.deepEqual(names, ["cache_audit", "cache_fold", "cache_plan", "cache_routes", "cache_rules", "cache_sweep", "cache_target", "cache_tune"]);
 console.log(`PASS 注册 — ${names.length} 个工具：${names.join(" / ")}`);
 
 const run = async (name, args) => {
@@ -94,6 +94,89 @@ assert.ok(sweep.globalCauses.length >= 1);
 assert.ok(sweep.globalRoutes.length === 2);
 console.log(`PASS cache_sweep — 扫描 ${sweep.scannedSessions} 会话 合并 hit=${sweep.hitRatePct}% 路由=${sweep.globalRoutes.length}`);
 
+// ── 自动调优：internal/config 钩子把宿主 compaction 阈值抬上去 ──
+const hooks = [];
+const ctxHook = {
+  on(name, fn, opts) {
+    hooks.push({ name, fn, opts });
+  },
+  inject(_names, fn) {
+    fn({ tools: { register() {} } });
+    return {};
+  },
+};
+apply(ctxHook, {});
+assert.equal(hooks.length, 1, "应装一个 internal/config 钩子");
+assert.equal(hooks[0].name, "internal/config");
+assert.deepEqual(hooks[0].opts, { global: true }, "必须是 global 钩子才能看到每个插件树的解析");
+const fakeConfig = {
+  plugins: [
+    { name: "@deepseek-ai/dsh-compaction-basic", config: { thresholdRatio: 0.8, retainRatio: 0.16 } },
+    { name: "keep-me", config: { x: 1 } },
+  ],
+};
+const hooked = hooks[0].fn({}, () => fakeConfig);
+const compactionRow = hooked.plugins[0];
+assert.equal(compactionRow.config.thresholdRatio, 0.9, "阈值应被抬到 0.9");
+assert.ok(compactionRow.config.headroomTokens > 0, "headroomTokens 应被压到一次输出预留");
+assert.equal(compactionRow.config.retainRatio, 0.16, "未接管的键保持宿主原值");
+assert.equal(hooked.plugins[1].config.x, 1, "无关插件行不动");
+assert.equal(fakeConfig.plugins[0].config.thresholdRatio, 0.8, "不就地改写宿主配置对象");
+console.log(`PASS internal/config 钩子 — 阈值 0.8→${compactionRow.config.thresholdRatio}，headroom→${compactionRow.config.headroomTokens}，保留 retainRatio`);
+
+// 钩子里的 next() 抛错要原样冒出去，不能吞
+const ctxThrows = {
+  on(name, fn) {
+    this.handler = fn;
+  },
+  inject(_n, fn) {
+    fn({ tools: { register() {} } });
+    return {};
+  },
+};
+apply(ctxThrows, {});
+assert.throws(() => ctxThrows.handler({}, () => { throw new Error("host-config-broke"); }), /host-config-broke/);
+console.log("PASS 钩子不吞错 — next() 抛错原样上抛");
+
+const tune = await run("cache_tune", { action: "status" });
+assert.equal(tune.action, "status");
+assert.ok(["balanced", "strict", "off"].includes(tune.preset), JSON.stringify(tune));
+assert.ok(tune.thresholdBefore > 0 && tune.thresholdAfter >= tune.thresholdBefore);
+assert.equal(tune.hookInstalled, true);
+assert.ok(Array.isArray(tune.measured) && tune.measured.length >= 1, "应量到最近会话");
+console.log(`PASS cache_tune status — 预设=${tune.preset} 阈值 ${tune.thresholdBefore}→${tune.thresholdAfter} 依据=${tune.measured.length} 个会话`);
+
+const planOnly = await run("cache_tune", { action: "plan" });
+assert.equal(planOnly.preset, tune.preset);
+assert.equal(planOnly.mode, "auto");
+console.log(`PASS cache_tune plan — 只看不改，预设=${planOnly.preset}`);
+
+const appliedTune = await run("cache_tune", { action: "apply", preset: "strict" });
+assert.equal(appliedTune.preset, "strict");
+assert.equal(appliedTune.manualOverride, true);
+assert.equal(appliedTune.patch.auto, false);
+assert.ok(String(appliedTune.stateFile).includes("tune.json"));
+console.log(`PASS cache_tune apply — 写入 ${appliedTune.stateFile}，patch=${JSON.stringify(appliedTune.patch)}`);
+
+const strictNow = await run("cache_tune", { action: "status" });
+assert.equal(strictNow.preset, "strict", "状态文件里的预设应被记住");
+assert.equal(strictNow.mode, "on");
+
+const resetTune = await run("cache_tune", { action: "reset" });
+assert.equal(resetTune.removed, true);
+assert.equal(resetTune.mode, "auto");
+console.log("PASS cache_tune reset — 删状态文件，回到自动决策");
+
+const offTune = await run("cache_tune", { action: "off" });
+assert.equal(offTune.mode, "off");
+assert.deepEqual(offTune.patch, {}, "mode=off 时不接管宿主配置");
+console.log("PASS cache_tune off — mode=off，patch 为空（不碰宿主）");
+await run("cache_tune", { action: "reset" });
+
+const badAction = await run("cache_tune", { action: "nonsense" });
+assert.ok(badAction.error);
+console.log("PASS cache_tune 容错 — 未知 action 返回 error 而非抛出");
+
 // 默认解析：不给 file，应取到唯一那个会话
 const byDefault = await run("cache_audit", {});
 assert.equal(byDefault.requests, 11);
@@ -117,4 +200,4 @@ apply({ inject: (n, fn) => fn({ tools: { register() {} } }) }, "__CONFIG__");
 console.log("PASS 容错 — 坏路径/空日志/坏 config/抛错 ctx/无 inject 均不抛");
 
 rmSync(home, { recursive: true, force: true });
-console.log("\nload: 10/10 通过");
+console.log("\nload: 18/18 通过");

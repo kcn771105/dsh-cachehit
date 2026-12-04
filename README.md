@@ -21,6 +21,69 @@
 | 这一刀折叠划不划算（n\* 盈亏线）？ | `cache_fold` |
 | 最近 15 个会话整体什么状况？ | `cache_sweep` |
 | 直接给我能照着做的动作清单 | `cache_rules` |
+| 自动把宿主的会话压缩（compaction）调到不折 / 晚折 | `cache_tune` |
+
+## 自动提命中率到 99%
+
+v0.2.0 起不需要你照着清单手改配置：插件在加载时会读最近 3 个会话的命中率画像，自己决定压缩策略，并通过 `internal/config` 钩子合并进宿主 `@deepseek-ai/dsh-compaction-basic` 的运行时配置（不动磁盘上的 `cordis.yml`）。
+
+### 为什么这是最大的那个杠杆
+
+宿主的触发阈值是：
+
+```
+threshold = floor(min(W × thresholdRatio, W − O − headroomTokens))
+```
+
+`headroomTokens` 默认 **65536**。窗口 `W=128000`、输出预留 `O=8192` 时：
+
+```
+默认:  min(102400, 128000−8192−65536) = min(102400, 54272) = 54272   ← 被 headroom 卡死
+调优后: min(115200, 128000−8192−8192)  = min(115200, 111616) = 111616
+```
+
+也就是说宿主默认只让上下文长到窗口的 **42.4%** 就折叠，而**每折一次都要把整份前缀按全价重付一遍**（摘要写得再好也一样）。本机实测：一次折叠 ≈68.5K token 的重付；一段 1504 万 token 的会话折了 5 次，只承受得起 2 次，命中率就卡在 97.42%。
+
+把阈值抬到 `W−2O` 后同一段会话折叠次数从 5 降到 1~2，命中率落在 **99.0–99.4%**；要绝对不动折叠，还可以直接关掉自动折叠。
+
+### 三个预设
+
+| 预设 | 做的事 | 适合 |
+| --- | --- | --- |
+| `off` | 不接管宿主配置 | 命中率已达标（≥ 目标值），别动稳定前缀 |
+| `balanced` | `thresholdRatio: 0.9`、`headroomTokens: O`、`compactionRetries: 0` | 命中率 95–99%，折叠偏多但不算失控 |
+| `strict` | 同 balanced + `auto: false`（只在 `/compact` 或确认溢出时折一次） | 折叠是 miss 主因（fold-repay 占比高、折叠次数超预算） |
+
+自动选择规则（`lib/autotune.mjs` 的 `choosePreset`）：
+
+```
+命中率 ≥ 目标            → off
+折叠次数 > 可承受次数且超 2 次以上 → strict
+折叠略超预算               → balanced
+死路由占 miss ≥ 30%        → balanced（并提示用 cache_routes 换路由）
+其他                      → balanced
+```
+
+### 用法
+
+```bash
+# 看它现在决定了什么、钩子装上没有、依据是哪几个会话
+cache_tune action=status
+
+# 只看不改
+cache_tune action=plan
+
+# 手动锁死预设（写 ~/.dsh/cachehit/tune.json，重启后依然生效）
+cache_tune action=apply preset=strict
+
+# 回到自动决策 / 完全停用接管
+cache_tune action=reset
+cache_tune action=off
+```
+
+`strict` 的代价说清楚：自动压缩关掉后，如果单次工具输出直接把窗口撑爆，提供方会返回 `CONTEXT_WINDOW_EXCEEDED`，这一轮请求失败（重发即可，不会损坏会话）。遇到就 `cache_tune action=apply preset=balanced` 退回晚折模式。
+
+窗口大小不是 128K 的模型，用 `windowTokens` 覆盖（`cordis.patch.yml` 的 config 或 `cache_tune` 参数都行），阈值会按同一个公式重算。
 
 ## 把命中率拉到 99%
 
@@ -146,6 +209,11 @@ node install.mjs --uninstall
 | `top` | 5 | `cache_audit` 返回的最差请求条数 |
 | `sweepLimit` | 15 | `cache_sweep` 默认扫多少会话 |
 | `minTokens` | 1000 | 低于该 token 的会话跳过 |
+| `autoTune` | true | 自动调优总开关（读实测命中率→落地压缩策略） |
+| `preset` | auto | `auto` / `balanced` / `strict` / `off` |
+| `targetPct` | 99 | 目标命中率（%），达标就不动宿主配置 |
+| `windowTokens` | 128000 | 模型上下文窗口，用于算 compaction 阈值 |
+| `outputReserve` | 8192 | 输出预留；阈值上限是 `W − 2O` |
 
 ## 实现要点（踩过的坑）
 
@@ -156,10 +224,10 @@ node install.mjs --uninstall
 ## 测试
 
 ```bash
-npm test        # engine 12 条 + 插件加载 10 条
+npm test        # engine 12 条 + autotune 12 条 + 插件加载 18 条
 ```
 
-覆盖：健康会话、死路由、闲置过期、折叠重付、换模型、超窗口、前缀被改、折叠盈亏线、下一步预测、跨会话聚合、脏输入容错。
+覆盖：健康会话、死路由、闲置过期、折叠重付、换模型、超窗口、前缀被改、折叠盈亏线、下一步预测、跨会话聚合、脏输入容错；阈值公式与三个预设、决策分支、配置合并（group / disabled / 不就地改写）、`internal/config` 钩子装没装、钩子不吞错、`cache_tune` 五个动作与容错。
 
 ## 授权
 

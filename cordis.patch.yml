@@ -1,12 +1,15 @@
 # dsh-cachehit bundle patch layer.
 #
-# 一行 host 行：注册 cache_* 七个只读工具。没有 preset、没有 client、没有 npm 依赖，
-# 所以他人安装只需「一个目录 + 一条 link 依赖 + 名字进 bundles」。
+# 两件事：
+#   1. 注册 cache_* 八个工具（七个只读诊断 + 一个 cache_tune 自动调优）
+#   2. autoTune 打开时，在 internal/config 阶段把补丁合并进宿主的
+#      @deepseek-ai/dsh-compaction-basic 行（只改我们管的几个键）
 #
 # 参数可在 profile 层整体覆盖（patch 会整体替换 config）：
 #   - id: cachehit
 #     config:
-#       ttlSec: 300
+#       autoTune: true
+#       preset: auto
 - insert:
     - id: cachehit
       name: dsh-cachehit
@@ -22,3 +25,13 @@
         sweepLimit: 15
         # 跳过总 token 低于该值的会话
         minTokens: 1000
+        # 自动调优总开关：读最近会话命中率，决定并落地压缩策略
+        autoTune: true
+        # auto = 按实测自动选；也可锁死成 balanced / strict / off
+        preset: auto
+        # 目标命中率（%）：达到就不动宿主配置
+        targetPct: 99
+        # 模型上下文窗口（token）：用于算 compaction 触发阈值
+        windowTokens: 128000
+        # 请求输出预留（token）：阈值上限是 W - 2*O
+        outputReserve: 8192
