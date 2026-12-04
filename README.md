@@ -59,12 +59,15 @@ hit = 1 − (冷启动 + 上游丢缓存 + 折叠重付 + 前缀被改) / 总 to
 ## 安装
 
 ```bash
+git clone git@github.com:kcn771105/dsh-cachehit.git
 cd dsh-cachehit
 node install.mjs                 # 装到默认 profile（DESKTOP 环境是 ~/.dsh/profiles/desktop）
 node install.mjs --dry-run       # 只看会改什么
 node install.mjs --profile myprofile
 node install.mjs --uninstall
 ```
+
+不用 git 也行：从 [Releases](https://github.com/kcn771105/dsh-cachehit/releases) 下 zip，解压后同样 `node install.mjs`。
 
 装完重启 DSH，`cache_audit` 等 7 个工具即出现。改动的只是 `~/.dsh/plugins/<pkg>` 与 `<profile>/node_modules/<pkg>` 两个链接，以及 profile 的 `package.json`（`dependencies` + `dsh.profile.bundles`），改前自动备份成 `package.json.bak-<时间戳>`。
 
