@@ -1,0 +1,24 @@
+# dsh-cachehit bundle patch layer.
+#
+# 一行 host 行：注册 cache_* 七个只读工具。没有 preset、没有 client、没有 npm 依赖，
+# 所以他人安装只需「一个目录 + 一条 link 依赖 + 名字进 bundles」。
+#
+# 参数可在 profile 层整体覆盖（patch 会整体替换 config）：
+#   - id: cachehit
+#     config:
+#       ttlSec: 300
+- insert:
+    - id: cachehit
+      name: dsh-cachehit
+      inject: [tools]
+      config:
+        # 服务端缓存 TTL（秒）。超过它再请求，下一跳按冷启动估价
+        ttlSec: 300
+        # 覆盖实测的可缓存窗口（token）；0 = 按实测 cacheRead p90 自动估计
+        cacheCapTokens: 0
+        # cache_audit 返回的最差请求条数
+        top: 5
+        # cache_sweep 默认扫描多少个会话
+        sweepLimit: 15
+        # 跳过总 token 低于该值的会话
+        minTokens: 1000

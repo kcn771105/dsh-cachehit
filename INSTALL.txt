@@ -1,0 +1,36 @@
+dsh-cachehit 安装（3 步，不需要 npm install）
+================================================
+
+前提：node >= 22；已装 DeepSeek Harness。
+
+1) 解压后进入目录
+   cd dsh-cachehit
+
+2) 安装
+   node install.mjs
+   （默认装到 ~/.dsh/profiles/desktop；别的 profile 用 --profile <名字>；
+     只想看会改什么用 --dry-run；卸载用 --uninstall）
+
+   这一步做三件事，都可回滚：
+   - 建链接 ~/.dsh/plugins/dsh-cachehit -> 本目录
+   - 建链接 <profile>/node_modules/dsh-cachehit -> 本目录
+   - 在 <profile>/package.json 里加 dependencies["dsh-cachehit"]="link:<本目录>"
+     并把 "dsh-cachehit" 加进 dsh.profile.bundles
+
+   package.json 改前会自动备份为 package.json.bak-<时间戳>。
+
+3) 重启 DSH
+
+验证：在会话里问一句「我的缓存命中率为什么低」，模型会调用 cache_audit；
+或直接让它读 README 里的用法。
+
+常见问题
+--------
+- 工具没出现：确认 profile 的 package.json 里 dsh.profile.bundles 含 "dsh-cachehit"，
+  且 <profile>/node_modules/dsh-cachehit 是有效链接（Windows 上是 junction）。
+- 报「找不到会话日志」：本机还没有 session.v4.jsonl.zstd，或 DSH_HOME 不是默认位置；
+  用 file 参数传绝对路径。
+- 命中率为 0 或数据很少：会话太短（每条都算 cold-start），换一个长会话的 file 再看。
+- 想卸载：node install.mjs --uninstall（链接与 bundles 里的名字会移除，备份保留）。
+
+隐私：插件只读本机 ~/.dsh/sessions 下的会话日志，不发网络请求，不上传任何内容。

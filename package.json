@@ -1,0 +1,44 @@
+{
+  "name": "dsh-cachehit",
+  "version": "0.1.1",
+  "description": "DeepSeek Harness prompt cache 命中率插件：会话日志逐帧解码，miss 归因（死路由/超缓存窗口/换模型/改历史/闲置过期/折叠重付）、按路由命中率、下一步预测、折叠盈亏线。纯 node 内建，无依赖、无构建、只读。",
+  "license": "MIT",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./engine": "./lib/engine.js",
+    "./sessionlog": "./lib/sessionlog.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "icon.svg",
+    "install.mjs",
+    "README.md",
+    "INSTALL.txt",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node test/engine.test.mjs && node test/load.test.mjs",
+    "install:local": "node install.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "prompt-cache",
+    "cache-hit-rate",
+    "token-cost",
+    "observability"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}
